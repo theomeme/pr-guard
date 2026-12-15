@@ -14,14 +14,14 @@ Todo PR aberto ou atualizado num repositório monitorado roda uma revisão com C
 
 **Uma vez, no repo central** (`theomeme/pr-guard`):
 
-1. Suba este diretório. Troque `theomeme/pr-guard` em `.github/workflows/architecture-guard.yml` e `templates/caller.yml`.
-2. Se o repo for privado: Settings → Actions → General → Access → permitir repositórios da organização.
+1. Este repositório é público para que repositórios públicos possam chamar o workflow. Ele não guarda segredos.
+2. Para usar outro dono, troque `theomeme/pr-guard` em `.github/workflows/architecture-guard.yml` e `templates/caller.yml`.
 
 **Em cada repositório monitorado:**
 
 1. Copie `templates/caller.yml` para `.github/workflows/pr-guard.yml`.
 2. Copie `templates/ARCHITECTURE_RULES.md` para a raiz e escreva as regras reais. Faça merge disso antes de esperar que valha: a regra é lida da base.
-3. Crie o secret `ANTHROPIC_API_KEY` (ou um secret de organização).
+3. Crie o secret `ANTHROPIC_API_KEY` (Settings → Secrets and variables → Actions).
 4. Em Settings → Rules (ou Branch protection), torne obrigatório o check `guard / architecture-guard` na branch principal.
 
 ## Limites conhecidos
