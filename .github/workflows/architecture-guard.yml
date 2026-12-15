@@ -21,15 +21,17 @@ on:
         default: claude-opus-5-5
       # Keyless auth (GitHub OIDC -> Claude API). Identifiers, not secrets.
       # When set, no ANTHROPIC_API_KEY is needed.
+      # Rule github-theomeme: event_name=pull_request, owner theomeme,
+      # job_workflow_ref == this file @refs/heads/main, workspace Default.
       anthropic_organization_id:
         type: string
-        default: ''
+        default: eee2649e-d12a-4f5e-8692-966f2c567fe0
       anthropic_federation_rule_id:
         type: string
-        default: ''
+        default: fdrl_01VufNmg9qKfXYm3vx9exzRG
       anthropic_service_account_id:
         type: string
-        default: ''
+        default: svac_01LK7Kg6LdL2LYDNt3NU7WgJ
     secrets:
       ANTHROPIC_API_KEY:
         required: false
