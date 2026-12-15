@@ -1,0 +1,31 @@
+# PR Guard
+
+Todo PR aberto ou atualizado num repositório monitorado roda uma revisão com Claude. Ela confere o diff contra as regras de arquitetura do repositório e procura brechas. Qualquer `blocker` reprova o check `guard / architecture-guard`. Com esse check obrigatório, o PR não mergeia.
+
+## Como funciona
+
+1. O repositório monitorado chama o workflow reutilizável deste repo em `opened`, `synchronize`, `reopened` e `ready_for_review`. Drafts são ignorados.
+2. O job faz checkout da **branch base**, não do PR. Regras, `CLAUDE.md` e `.claude/` vêm do que já foi aprovado, então o PR não consegue afrouxar as regras que o julgam. O código do PR só é lido por `git diff` e `git show`.
+3. Claude segue a skill `skill/pr-architecture-guard/SKILL.md` e só pode usar Read, Grep, Glob e git de leitura. Não escreve arquivos nem comenta.
+4. O resultado sai como JSON validado por schema. O workflow, não o modelo, decide o veredito: algum `blocker` reprova. Sem resultado válido, reprova também.
+5. Um único comentário no PR é criado e depois editado a cada push.
+
+## Instalação
+
+**Uma vez, no repo central** (`theomeme/pr-guard`):
+
+1. Suba este diretório. Troque `theomeme/pr-guard` em `.github/workflows/architecture-guard.yml` e `templates/caller.yml`.
+2. Se o repo for privado: Settings → Actions → General → Access → permitir repositórios da organização.
+
+**Em cada repositório monitorado:**
+
+1. Copie `templates/caller.yml` para `.github/workflows/pr-guard.yml`.
+2. Copie `templates/ARCHITECTURE_RULES.md` para a raiz e escreva as regras reais. Faça merge disso antes de esperar que valha: a regra é lida da base.
+3. Crie o secret `ANTHROPIC_API_KEY` (ou um secret de organização).
+4. Em Settings → Rules (ou Branch protection), torne obrigatório o check `guard / architecture-guard` na branch principal.
+
+## Limites conhecidos
+
+- PRs vindos de **fork** não recebem secrets no evento `pull_request`, então o job falha neles. Não troque para `pull_request_target`: isso daria secrets a código de terceiros.
+- Custo: uma revisão por push. O `concurrency` cancela a anterior quando chega um push novo. Para baratear, passe `model: claude-sonnet-5-5` no caller.
+- O modelo pode errar. O check reprova, não aprova: um humano continua revisando o PR.

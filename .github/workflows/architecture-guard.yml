@@ -1,0 +1,139 @@
+# Reusable workflow: architecture + loophole review on every PR.
+# Each monitored repo calls it with templates/caller.yml.
+name: architecture-guard
+
+on:
+  workflow_call:
+    inputs:
+      guard_repo:
+        description: Repo that hosts this kit (skill + workflow).
+        type: string
+        default: theomeme/pr-guard
+      guard_ref:
+        type: string
+        default: main
+      rules_path:
+        description: Rules file, read from the PR's BASE branch.
+        type: string
+        default: ARCHITECTURE_RULES.md
+      model:
+        type: string
+        default: claude-opus-5-5
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: true
+
+jobs:
+  architecture-guard:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      RULES_PATH: ${{ inputs.rules_path }}
+    steps:
+      # The working tree is the BASE branch on purpose: the PR cannot rewrite
+      # the rules, CLAUDE.md or .claude/ settings that judge it.
+      - name: Checkout base
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch PR head (read via git show / git diff only)
+        run: git fetch --no-tags origin "pull/${PR_NUMBER}/head" && git cat-file -e "${HEAD_SHA}^{commit}"
+
+      - name: Checkout guard kit
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ inputs.guard_repo }}
+          ref: ${{ inputs.guard_ref }}
+          path: .pr-guard
+          persist-credentials: false
+
+      - name: Install review skill
+        run: |
+          mkdir -p .claude/skills
+          rm -rf .claude/skills/pr-architecture-guard
+          cp -R .pr-guard/skill/pr-architecture-guard .claude/skills/
+          if [ -f "$RULES_PATH" ]; then echo "RULES_FOUND=true" >> "$GITHUB_ENV"; else echo "RULES_FOUND=false" >> "$GITHUB_ENV"; fi
+
+      - name: Review
+        id: review
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            Use the pr-architecture-guard skill to review this pull request.
+            BASE_SHA: ${{ env.BASE_SHA }}
+            HEAD_SHA: ${{ env.HEAD_SHA }}
+            RULES_PATH: ${{ env.RULES_PATH }}
+            RULES_FOUND: ${{ env.RULES_FOUND }}
+          claude_args: |
+            --model ${{ inputs.model }}
+            --max-turns 60
+            --permission-mode default
+            --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git show:*),Bash(git log:*),Bash(git ls-tree:*)"
+            --json-schema '{"type":"object","additionalProperties":false,"required":["summary","rules_checked","findings"],"properties":{"summary":{"type":"string"},"rules_checked":{"type":"array","items":{"type":"string"}},"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["severity","kind","rule","file","line","problem","fix"],"properties":{"severity":{"enum":["blocker","major","minor"]},"kind":{"enum":["architecture","security","correctness","tests","governance"]},"rule":{"type":"string"},"file":{"type":"string"},"line":{"type":"integer"},"problem":{"type":"string"},"fix":{"type":"string"}}}}}}'
+
+      # The verdict is computed here, not by the model: any blocker fails.
+      # No structured output (crash, timeout, bad JSON) fails closed.
+      - name: Build report
+        id: report
+        env:
+          RESULT: ${{ steps.review.outputs.structured_output }}
+        run: |
+          marker='<!-- pr-guard:architecture -->'
+          printf '%s' "$RESULT" > result.json
+          if ! jq -e '.findings | type == "array"' result.json > /dev/null 2>&1; then
+            printf '%s\n## PR Guard: revisão não concluiu\n\nA revisão falhou ou não devolveu um resultado válido em `%s`. Rode o job de novo.\n' "$marker" "${HEAD_SHA:0:7}" > report.md
+            echo "blockers=1" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          blockers=$(jq '[.findings[] | select(.severity=="blocker")] | length' result.json)
+          echo "blockers=$blockers" >> "$GITHUB_OUTPUT"
+          {
+            echo "$marker"
+            if [ "$blockers" -gt 0 ]; then echo "## PR Guard: ❌ $blockers bloqueio(s) antes do merge"; else echo "## PR Guard: ✅ sem bloqueios"; fi
+            echo
+            echo "Commit revisado: \`${HEAD_SHA:0:7}\` · Regras: \`$RULES_PATH\` (branch base)"
+            [ "$RULES_FOUND" = "true" ] || echo "> ⚠️ \`$RULES_PATH\` não existe na branch base. Só a varredura de brechas rodou."
+            echo
+            jq -r '.summary' result.json
+            echo
+            jq -r 'if (.findings|length)==0 then "Nenhum achado." else
+              "| Severidade | Tipo | Regra | Onde | Problema | Correção |\n|---|---|---|---|---|---|\n" +
+              ([.findings | sort_by({"blocker":0,"major":1,"minor":2}[.severity])[] |
+                "| \(.severity) | \(.kind) | \(.rule) | `\(.file):\(.line)` | \(.problem|gsub("\\|";"\\|")|gsub("\n";" ")) | \(.fix|gsub("\\|";"\\|")|gsub("\n";" ")) |"] | join("\n"))
+              end' result.json
+            echo
+            echo "<sub>Regras verificadas: $(jq -r '.rules_checked | join(", ")' result.json)</sub>"
+          } > report.md
+
+      # One comment per PR, edited in place on every push (idempotent).
+      - name: Post sticky comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          id=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
+                 --jq '[.[] | select(.body | startswith("<!-- pr-guard:architecture -->"))][0].id // empty')
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@report.md > /dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" -F body=@report.md > /dev/null
+          fi
+
+      - name: Gate
+        if: steps.report.outputs.blockers != '0'
+        run: |
+          echo "::error::PR Guard encontrou ${{ steps.report.outputs.blockers }} bloqueio(s). Veja o comentário no PR."
+          exit 1
