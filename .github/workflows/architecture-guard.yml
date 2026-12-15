@@ -105,6 +105,17 @@ jobs:
             --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git show:*),Bash(git log:*),Bash(git ls-tree:*)"
             --json-schema '{"type":"object","additionalProperties":false,"required":["summary","rules_checked","findings"],"properties":{"summary":{"type":"string"},"rules_checked":{"type":"array","items":{"type":"string"}},"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["severity","kind","rule","file","line","problem","fix"],"properties":{"severity":{"enum":["blocker","major","minor"]},"kind":{"enum":["architecture","security","correctness","tests","governance"]},"rule":{"type":"string"},"file":{"type":"string"},"line":{"type":"integer"},"problem":{"type":"string"},"fix":{"type":"string"}}}}}}'
 
+      # The action hides Claude's output. On failure, print only the final
+      # result text (an auth, quota or model error), never the transcript.
+      - name: Explain review failure
+        if: steps.review.outcome == 'failure'
+        env:
+          EXEC_FILE: ${{ steps.review.outputs.execution_file }}
+        run: |
+          [ -f "$EXEC_FILE" ] || { echo "No execution file."; exit 0; }
+          jq -r '.[] | select(.type == "result") | "is_error=\(.is_error) subtype=\(.subtype) result=\(.result // "-")"' "$EXEC_FILE"
+          jq -r '[.[] | select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text] | last // empty' "$EXEC_FILE" | head -c 600
+
       # The verdict is computed here, not by the model: any blocker fails.
       # No structured output (crash, timeout, bad JSON) fails closed.
       - name: Build report
