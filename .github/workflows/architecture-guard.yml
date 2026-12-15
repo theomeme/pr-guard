@@ -18,7 +18,7 @@ on:
         default: ARCHITECTURE_RULES.md
       model:
         type: string
-        default: claude-opus-5-5
+        default: claude-sonnet-5-5
       # Keyless auth (GitHub OIDC -> Claude API). Identifiers, not secrets.
       # When set, no ANTHROPIC_API_KEY is needed.
       # Rule github-theomeme: event_name=pull_request, owner theomeme,
@@ -32,7 +32,11 @@ on:
       anthropic_service_account_id:
         type: string
         default: svac_01LK7Kg6LdL2LYDNt3NU7WgJ
+    # Auth, in order of precedence: Claude subscription token, API key,
+    # then the OIDC federation rule below (keyless, needs API credits).
     secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
       ANTHROPIC_API_KEY:
         required: false
 
@@ -83,6 +87,7 @@ jobs:
         continue-on-error: true
         uses: anthropics/claude-code-action@v1
         with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           anthropic_organization_id: ${{ inputs.anthropic_organization_id }}
           anthropic_federation_rule_id: ${{ inputs.anthropic_federation_rule_id }}

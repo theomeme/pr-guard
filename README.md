@@ -21,11 +21,11 @@ Todo PR aberto ou atualizado num repositório monitorado roda uma revisão com C
 
 1. Copie `templates/caller.yml` para `.github/workflows/pr-guard.yml`.
 2. Copie `templates/ARCHITECTURE_RULES.md` para a raiz e escreva as regras reais. Faça merge disso antes de esperar que valha: a regra é lida da base.
-3. Nada de chave de API. A autenticação usa GitHub OIDC pela regra de federação `github-theomeme` no Console da Anthropic, que aceita só este workflow, no `main`, em eventos `pull_request` de repositórios de `theomeme`. Não crie o secret `ANTHROPIC_API_KEY`: se ele existir, tem prioridade e a federação é ignorada.
+3. Gere um token da sua assinatura Claude com `claude setup-token` e guarde como secret `CLAUDE_CODE_OAUTH_TOKEN` (`gh secret set CLAUDE_CODE_OAUTH_TOKEN -R dono/repo`). Cada revisão consome o limite da assinatura. Sem esse secret, o guard cai na regra de federação OIDC `github-theomeme`, que dispensa chave mas exige créditos de API.
 4. Em Settings → Rules (ou Branch protection), torne obrigatório o check `guard / architecture-guard` na branch principal.
 
 ## Limites conhecidos
 
 - PRs vindos de **fork** e do Dependabot não recebem token OIDC, então o job falha neles. Não troque para `pull_request_target`: isso daria secrets a código de terceiros.
-- Custo: uma revisão por push. O `concurrency` cancela a anterior quando chega um push novo. Para baratear, passe `model: claude-sonnet-5-5` no caller.
+- Custo: uma revisão por push. O `concurrency` cancela a anterior quando chega um push novo. O modelo padrão é `claude-sonnet-5-5`. Para trocar, passe `model:` no caller.
 - O modelo pode errar. O check reprova, não aprova: um humano continua revisando o PR.
