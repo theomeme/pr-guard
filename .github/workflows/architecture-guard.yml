@@ -89,6 +89,9 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Cloud-agent follow-up pushes arrive as actor "cursor" (type Bot).
+          # v1 accepts a comma-separated list and strips a trailing [bot].
+          allowed_bots: cursor
           anthropic_organization_id: ${{ inputs.anthropic_organization_id }}
           anthropic_federation_rule_id: ${{ inputs.anthropic_federation_rule_id }}
           anthropic_service_account_id: ${{ inputs.anthropic_service_account_id }}
