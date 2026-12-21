@@ -27,5 +27,6 @@ Todo PR aberto ou atualizado num repositório monitorado roda uma revisão com C
 ## Limites conhecidos
 
 - PRs vindos de **fork** e do Dependabot não recebem token OIDC, então o job falha neles. Não troque para `pull_request_target`: isso daria secrets a código de terceiros.
+- Pushes de cloud agents do Cursor chegam como o bot `cursor`. O workflow lista esse bot em `allowed_bots` da action do Claude, para a revisão rodar também nesses PRs.
 - Custo: uma revisão por push. O `concurrency` cancela a anterior quando chega um push novo. O modelo padrão é `claude-sonnet-5-5`. Para trocar, passe `model:` no caller.
 - O modelo pode errar. O check reprova, não aprova: um humano continua revisando o PR.
